@@ -1,0 +1,253 @@
+<!DOCTYPE html>
+<html lang="tr">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Mini Pomodoro</title>
+  <style>
+    *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+
+    :root {
+      --work:   #e74c3c;
+      --short:  #27ae60;
+      --long:   #2980b9;
+      --bg:     #1a1a2e;
+      --card:   #16213e;
+      --text:   #eaeaea;
+      --muted:  #8892a4;
+      --radius: 16px;
+    }
+
+    body {
+      font-family: 'Segoe UI', system-ui, sans-serif;
+      background: var(--bg);
+      color: var(--text);
+      min-height: 100vh;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+    }
+
+    .card {
+      background: var(--card);
+      border-radius: var(--radius);
+      padding: 2.5rem 2rem 2rem;
+      width: 340px;
+      text-align: center;
+      box-shadow: 0 20px 60px rgba(0,0,0,.5);
+    }
+
+    h1 { font-size: 1.1rem; letter-spacing: .15em; color: var(--muted); text-transform: uppercase; margin-bottom: 1.6rem; }
+
+    /* Mode tabs */
+    .modes { display: flex; gap: .5rem; margin-bottom: 2rem; }
+    .mode-btn {
+      flex: 1; padding: .45rem 0; border: none; border-radius: 8px;
+      background: transparent; color: var(--muted);
+      font-size: .8rem; font-weight: 600; cursor: pointer; transition: all .2s;
+    }
+    .mode-btn.active { color: #fff; }
+    .mode-btn[data-mode="work"].active   { background: var(--work); }
+    .mode-btn[data-mode="short"].active  { background: var(--short); }
+    .mode-btn[data-mode="long"].active   { background: var(--long); }
+
+    /* Ring */
+    .ring-wrap { position: relative; width: 200px; height: 200px; margin: 0 auto 2rem; }
+    svg { transform: rotate(-90deg); }
+    #ring-track { fill: none; stroke: #0d1b2a; stroke-width: 10; }
+    #ring-progress {
+      fill: none; stroke-width: 10;
+      stroke-linecap: round;
+      stroke-dasharray: 565.49;
+      stroke-dashoffset: 0;
+      transition: stroke-dashoffset .8s linear, stroke .4s;
+    }
+    .time-display {
+      position: absolute; inset: 0;
+      display: flex; flex-direction: column;
+      align-items: center; justify-content: center;
+    }
+    #timer { font-size: 3rem; font-weight: 700; letter-spacing: .05em; line-height: 1; }
+    #session-label { font-size: .75rem; color: var(--muted); margin-top: .3rem; }
+
+    /* Controls */
+    .controls { display: flex; align-items: center; justify-content: center; gap: 1.2rem; }
+    .btn-main {
+      width: 64px; height: 64px; border-radius: 50%; border: none;
+      font-size: 1.6rem; cursor: pointer; transition: transform .15s, box-shadow .15s;
+      display: flex; align-items: center; justify-content: center;
+    }
+    .btn-main:hover { transform: scale(1.07); box-shadow: 0 6px 20px rgba(0,0,0,.4); }
+    .btn-main:active { transform: scale(.96); }
+    #btn-toggle { background: var(--work); color: #fff; }
+    .btn-sm {
+      width: 44px; height: 44px; border-radius: 50%; border: none;
+      background: #0d1b2a; color: var(--muted);
+      font-size: 1.1rem; cursor: pointer; transition: color .2s;
+    }
+    .btn-sm:hover { color: #fff; }
+
+    /* Sessions */
+    .sessions { margin-top: 1.6rem; color: var(--muted); font-size: .82rem; }
+    .dots { display: flex; justify-content: center; gap: .4rem; margin-top: .4rem; }
+    .dot { width: 8px; height: 8px; border-radius: 50%; background: #0d1b2a; transition: background .3s; }
+    .dot.done { background: var(--work); }
+  </style>
+</head>
+<body>
+<div class="card">
+  <h1>Pomodoro</h1>
+
+  <div class="modes">
+    <button class="mode-btn active" data-mode="work">Çalış</button>
+    <button class="mode-btn" data-mode="short">Kısa Mola</button>
+    <button class="mode-btn" data-mode="long">Uzun Mola</button>
+  </div>
+
+  <div class="ring-wrap">
+    <svg width="200" height="200" viewBox="0 0 200 200">
+      <circle id="ring-track"    cx="100" cy="100" r="90" />
+      <circle id="ring-progress" cx="100" cy="100" r="90" stroke="var(--work)" />
+    </svg>
+    <div class="time-display">
+      <div id="timer">25:00</div>
+      <div id="session-label">Oturum 1</div>
+    </div>
+  </div>
+
+  <div class="controls">
+    <button class="btn-sm" id="btn-reset" title="Sıfırla">&#x21BA;</button>
+    <button class="btn-main" id="btn-toggle" title="Başlat">&#9654;</button>
+    <button class="btn-sm" id="btn-skip" title="Atla">&#x23ED;</button>
+  </div>
+
+  <div class="sessions">
+    <span>Tamamlanan oturumlar</span>
+    <div class="dots" id="dots">
+      <div class="dot"></div><div class="dot"></div>
+      <div class="dot"></div><div class="dot"></div>
+    </div>
+  </div>
+</div>
+
+<script>
+  const MODES = {
+    work:  { label: 'Çalış',     secs: 25 * 60, color: 'var(--work)'  },
+    short: { label: 'Kısa Mola', secs:  5 * 60, color: 'var(--short)' },
+    long:  { label: 'Uzun Mola', secs: 15 * 60, color: 'var(--long)'  },
+  };
+
+  const CIRCUMFERENCE = 2 * Math.PI * 90; // 565.49
+
+  let mode        = 'work';
+  let remaining   = MODES.work.secs;
+  let running     = false;
+  let interval    = null;
+  let sessions    = 0;
+
+  const timerEl   = document.getElementById('timer');
+  const labelEl   = document.getElementById('session-label');
+  const ring      = document.getElementById('ring-progress');
+  const toggleBtn = document.getElementById('btn-toggle');
+  const resetBtn  = document.getElementById('btn-reset');
+  const skipBtn   = document.getElementById('btn-skip');
+  const dotsEl    = document.getElementById('dots');
+  const modeBtns  = document.querySelectorAll('.mode-btn');
+
+  function fmt(s) {
+    const m = Math.floor(s / 60).toString().padStart(2, '0');
+    const sec = (s % 60).toString().padStart(2, '0');
+    return `${m}:${sec}`;
+  }
+
+  function updateRing() {
+    const pct = remaining / MODES[mode].secs;
+    ring.style.strokeDashoffset = CIRCUMFERENCE * (1 - pct);
+  }
+
+  function render() {
+    timerEl.textContent = fmt(remaining);
+    labelEl.textContent = mode === 'work' ? `Oturum ${sessions + 1}` : MODES[mode].label;
+    updateRing();
+    ring.style.stroke   = MODES[mode].color;
+    toggleBtn.style.background = MODES[mode].color;
+    document.title      = `${fmt(remaining)} — ${MODES[mode].label}`;
+  }
+
+  function updateDots() {
+    const dots = dotsEl.querySelectorAll('.dot');
+    dots.forEach((d, i) => d.classList.toggle('done', i < sessions % 4));
+  }
+
+  function beep() {
+    try {
+      const ctx = new (window.AudioContext || window.webkitAudioContext)();
+      const osc = ctx.createOscillator();
+      const gain = ctx.createGain();
+      osc.connect(gain); gain.connect(ctx.destination);
+      osc.type = 'sine'; osc.frequency.value = 880;
+      gain.gain.setValueAtTime(.4, ctx.currentTime);
+      gain.gain.exponentialRampToValueAtTime(.001, ctx.currentTime + .6);
+      osc.start(); osc.stop(ctx.currentTime + .6);
+    } catch (_) {}
+  }
+
+  function stop() {
+    clearInterval(interval);
+    running = false;
+    toggleBtn.innerHTML = '&#9654;';
+  }
+
+  function start() {
+    running = true;
+    toggleBtn.innerHTML = '&#9646;&#9646;';
+    interval = setInterval(() => {
+      remaining--;
+      render();
+      if (remaining <= 0) finish();
+    }, 1000);
+  }
+
+  function finish() {
+    stop(); beep();
+    if (mode === 'work') {
+      sessions++;
+      updateDots();
+      switchMode(sessions % 4 === 0 ? 'long' : 'short');
+    } else {
+      switchMode('work');
+    }
+    start();
+  }
+
+  function switchMode(m, resetTimer = true) {
+    mode = m;
+    if (resetTimer) remaining = MODES[m].secs;
+    modeBtns.forEach(b => b.classList.toggle('active', b.dataset.mode === m));
+    render();
+  }
+
+  modeBtns.forEach(btn => {
+    btn.addEventListener('click', () => {
+      stop();
+      switchMode(btn.dataset.mode);
+    });
+  });
+
+  toggleBtn.addEventListener('click', () => running ? stop() : start());
+
+  resetBtn.addEventListener('click', () => {
+    stop();
+    remaining = MODES[mode].secs;
+    render();
+  });
+
+  skipBtn.addEventListener('click', () => {
+    stop(); finish();
+  });
+
+  render();
+  updateDots();
+</script>
+</body>
+</html>
